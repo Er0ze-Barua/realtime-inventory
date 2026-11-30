@@ -4,12 +4,15 @@ from app.db import init_db_pool, close_db_pool, get_pool
 from app.routes.auth import router as auth_router
 from app.routes.inventory import router as inventory_router
 from app.routes.orders import router as orders_router
-
+from app.redis_client import close_redis , get_redis , init_redis
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db_pool()
+    await init_redis()
     yield
+    await close_redis()
     await close_db_pool()
+    
 
 
 app = FastAPI(title="Real-Time Inventory System", lifespan=lifespan)
@@ -19,9 +22,21 @@ app.include_router(orders_router)
 
 @app.get("/health")
 async def health_check():
+    pg_ok = False
+    redis_ok = False
+
     try:
-        pool = get_pool()
-        result = await pool.fetchval("SELECT 1;")
-        return {"status": "ok", "postgres": result == 1}
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail=f"DB unavailable: {exc}")
+        pg_ok = (await get_pool().fetchval("SELECT 1")) == 1
+    except Exception:
+        pg_ok = False
+
+    try:
+        redis_ok = bool(await get_redis().ping())
+    except Exception:
+        redis_ok = False
+
+    return {
+        "status": "ok" if (pg_ok and redis_ok) else "degraded",
+        "postgres": pg_ok,
+        "redis": redis_ok,
+    }

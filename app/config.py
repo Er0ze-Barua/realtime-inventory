@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     jwt_secret: str = "dev-secret-change-in-prod"
     jwt_expire_minutes: int = 60
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    redis_url: str = "redis://localhost:6379/0"
 
 
 settings = Settings()

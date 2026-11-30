@@ -4,3 +4,7 @@ asyncpg==0.30.0
 pydantic-settings==2.7.1
 PyJWT==2.10.1
 argon2-cffi==23.1.0
+redis>=5.0.0
+pytest
+pytest-asyncio
+httpx
