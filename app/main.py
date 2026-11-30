@@ -5,6 +5,7 @@ from app.routes.auth import router as auth_router
 from app.routes.inventory import router as inventory_router
 from app.routes.orders import router as orders_router
 from app.redis_client import close_redis , get_redis , init_redis
+from app.routes import auth, catalog, inventory , orders
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db_pool()
@@ -19,6 +20,7 @@ app = FastAPI(title="Real-Time Inventory System", lifespan=lifespan)
 app.include_router(auth_router)
 app.include_router(inventory_router)
 app.include_router(orders_router)
+app.include_router(catalog.router)
 
 @app.get("/health")
 async def health_check():
