@@ -6,11 +6,15 @@ from app.routes.inventory import router as inventory_router
 from app.routes.orders import router as orders_router
 from app.redis_client import close_redis , get_redis , init_redis
 from app.routes import auth, catalog, inventory , orders
+from app.routes import catalog, stream
+from app.sse_hub import sse_hub
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db_pool()
     await init_redis()
+    await sse_hub.start()
     yield
+    await sse_hub.stop()
     await close_redis()
     await close_db_pool()
     
@@ -21,6 +25,7 @@ app.include_router(auth_router)
 app.include_router(inventory_router)
 app.include_router(orders_router)
 app.include_router(catalog.router)
+app.include_router(stream.router)
 
 @app.get("/health")
 async def health_check():
