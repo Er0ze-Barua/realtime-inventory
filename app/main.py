@@ -8,6 +8,7 @@ from app.redis_client import close_redis , get_redis , init_redis
 from app.routes import auth, catalog, inventory , orders
 from app.routes import catalog, stream
 from app.sse_hub import sse_hub
+from fastapi.responses import FileResponse
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db_pool()
@@ -47,3 +48,7 @@ async def health_check():
         "postgres": pg_ok,
         "redis": redis_ok,
     }
+
+@app.get("/viewer", include_in_schema=False)
+async def live_viewer():
+    return FileResponse("app/static/viewer.html")

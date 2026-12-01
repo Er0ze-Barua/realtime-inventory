@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Live Supplier Inventory Feed</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            background: #0d1117;
+            color: #e6edf3;
+            padding: 2rem;
+            max-width: 900px;
+            margin: 0 auto;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.5rem;
+            padding-bottom: 1rem;
+            border-bottom: 1px solid #30363d;
+        }
+
+        h1 {
+            font-size: 1.25rem;
+            font-weight: 600;
+        }
+
+        .badge {
+            padding: 0.25rem 0.75rem;
+            border-radius: 999px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            background: #21262d;
+            color: #8b949e;
+        }
+
+        .badge.live {
+            background: #12261e;
+            color: #3fb950;
+            border: 1px solid #238636;
+        }
+
+        .badge.err {
+            background: #2d1215;
+            color: #f85149;
+            border: 1px solid #da3633;
+        }
+
+        .login-bar {
+            display: flex;
+            gap: 0.6rem;
+            margin-bottom: 1.75rem;
+            flex-wrap: wrap;
+        }
+
+        input {
+            background: #161b22;
+            border: 1px solid #30363d;
+            color: #e6edf3;
+            padding: 0.55rem 0.8rem;
+            border-radius: 6px;
+            font-size: 0.9rem;
+        }
+
+        button {
+            background: #238636;
+            color: #fff;
+            border: none;
+            padding: 0.55rem 1.1rem;
+            border-radius: 6px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #2ea043;
+        }
+
+        button.secondary {
+            background: #21262d;
+            color: #c9d1d9;
+        }
+
+        h2 {
+            font-size: 0.95rem;
+            color: #8b949e;
+            margin-bottom: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+            gap: 1rem;
+            margin-bottom: 2rem;
+        }
+
+        .card {
+            background: #161b22;
+            border: 1px solid #30363d;
+            border-radius: 8px;
+            padding: 1rem;
+            transition: border-color 0.3s, transform 0.2s;
+        }
+
+        .card.flash {
+            border-color: #3fb950;
+            transform: scale(1.02);
+        }
+
+        .sku {
+            font-size: 0.75rem;
+            color: #8b949e;
+            font-family: monospace;
+        }
+
+        .name {
+            font-size: 1.05rem;
+            font-weight: 600;
+            margin: 0.25rem 0 0.75rem;
+        }
+
+        .qty {
+            font-size: 1.8rem;
+            font-weight: 700;
+            color: #58a6ff;
+        }
+
+        .meta {
+            font-size: 0.75rem;
+            color: #8b949e;
+            margin-top: 0.35rem;
+        }
+
+        .log {
+            background: #161b22;
+            border: 1px solid #30363d;
+            border-radius: 8px;
+            padding: 0.75rem 1rem;
+            max-height: 260px;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 0.82rem;
+            line-height: 1.5;
+        }
+
+        .log-entry {
+            border-bottom: 1px solid #21262d;
+            padding: 0.3rem 0;
+        }
+
+        .log-entry:last-child {
+            border-bottom: none;
+        }
+
+        .tag {
+            color: #3fb950;
+            font-weight: 600;
+        }
+
+        .tag.err {
+            color: #f85149;
+        }
+    </style>
+</head>
+
+<body>
+    <header>
+        <h1>Real-Time Supplier Inventory</h1>
+        <span id="status" class="badge">Disconnected</span>
+    </header>
+
+    <form class="login-bar" id="loginForm">
+        <input type="text" id="username" placeholder="Supplier username" required />
+        <input type="password" id="password" placeholder="Password" required />
+        <button type="submit">Connect Live Feed</button>
+        <button type="button" class="secondary" id="disconnectBtn">Disconnect</button>
+    </form>
+
+    <h2>Live Stock</h2>
+    <div class="grid" id="cards"></div>
+
+    <h2>Incoming SSE Events</h2>
+    <div class="log" id="log">Waiting to connect...</div>
+
+    <script>
+        let es = null;
+        let jwt = null;
+        let lastEventId = null;
+        const items = new Map();
+
+        const statusEl = document.getElementById("status");
+        const cardsEl = document.getElementById("cards");
+        const logEl = document.getElementById("log");
+
+        function setStatus(text, cls = "") {
+            statusEl.textContent = text;
+            statusEl.className = "badge " + cls;
+        }
+
+        function addLog(type, text, isError = false) {
+            if (logEl.textContent === "Waiting to connect...") logEl.innerHTML = "";
+            const row = document.createElement("div");
+            row.className = "log-entry";
+            const time = new Date().toLocaleTimeString();
+            const tagClass = isError ? "tag err" : "tag";
+            row.innerHTML = `[${time}] <span class="${tagClass}">${type}</span> — ${text}`;
+            logEl.prepend(row);
+        }
+
+        function renderCards(flashId = null) {
+            cardsEl.innerHTML = "";
+            for (const item of items.values()) {
+                const card = document.createElement("div");
+                card.className = "card" + (String(item.inventory_id) === String(flashId) ? " flash" : "");
+                card.innerHTML = `
+          <div class="sku">${item.sku} · ID #${item.inventory_id}</div>
+          <div class="name">${item.name}</div>
+          <div class="qty">${item.quantity} <span style="font-size:0.85rem;font-weight:400;color:#8b949e;">in stock</span></div>
+          <div class="meta">Version ${item.version} · Supplier #${item.supplier_id}</div>
+        `;
+                cardsEl.appendChild(card);
+                if (String(item.inventory_id) === String(flashId)) {
+                    setTimeout(() => card.classList.remove("flash"), 500);
+                }
+            }
+        }
+
+        async function loadInitialCatalog() {
+            const res = await fetch("/catalog");
+            const data = await res.json();
+            items.clear();
+            for (const item of data.items) {
+                items.set(String(item.inventory_id), item);
+            }
+            renderCards();
+        }
+
+        async function openStream() {
+            if (es) es.close();
+
+            const ticketRes = await fetch("/supplier/stream-ticket", {
+                method: "POST",
+                headers: { Authorization: `Bearer ${jwt}` },
+            });
+            if (!ticketRes.ok) {
+                const errText = await ticketRes.text();
+                setStatus("Ticket Failed", "err");
+                addLog("error", `Ticket request failed (${ticketRes.status}): ${errText}`, true);
+                return;
+            }
+            const { ticket } = await ticketRes.json();
+            addLog("system", "Stream ticket minted, opening SSE pipe...");
+
+            let url = `/supplier/stream?ticket=${encodeURIComponent(ticket)}`;
+            if (lastEventId) url += `&last_event_id=${encodeURIComponent(lastEventId)}`;
+
+            es = new EventSource(url);
+            es.onopen = () => {
+                setStatus("LIVE", "live");
+                addLog("system", "Subscribed to supplier live stream");
+            };
+
+            const handleEvent = (e) => {
+                lastEventId = e.lastEventId;
+                const p = JSON.parse(e.data);
+                const id = String(p.inventory_id);
+                const prev = items.get(id) || {};
+                items.set(id, {
+                    inventory_id: p.inventory_id,
+                    supplier_id: p.supplier_id,
+                    sku: p.sku || prev.sku || "",
+                    name: p.name || prev.name || "",
+                    quantity: p.quantity,
+                    version: p.version,
+                });
+                renderCards(id);
+                addLog(e.type, `${p.name || p.sku} -> qty: ${p.quantity} (v${p.version})`);
+            };
+
+            es.addEventListener("inventory.created", handleEvent);
+            es.addEventListener("inventory.updated", handleEvent);
+            es.addEventListener("order.created", handleEvent);
+
+            es.onerror = () => {
+                setStatus("Reconnecting...", "err");
+                addLog("warn", "Stream disconnected — retrying in 2s...", true);
+                es.close();
+                setTimeout(() => { if (jwt) openStream(); }, 2000);
+            };
+        }
+
+        document.getElementById("loginForm").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            setStatus("Connecting...");
+            const username = document.getElementById("username").value;
+            const password = document.getElementById("password").value;
+            addLog("system", `Logging in as ${username}...`);
+
+            try {
+                const loginRes = await fetch("/auth/login", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ username, password }),
+                });
+                if (!loginRes.ok) {
+                    const errText = await loginRes.text();
+                    setStatus("Login Failed", "err");
+                    addLog("error", `Login failed (${loginRes.status}): ${errText}`, true);
+                    return;
+                }
+                const data = await loginRes.json();
+                jwt = data.access_token || data.token;
+                if (!jwt) {
+                    setStatus("Token Missing", "err");
+                    addLog("error", `No token field in login response: ${JSON.stringify(data)}`, true);
+                    return;
+                }
+
+                await loadInitialCatalog();
+                await openStream();
+            } catch (err) {
+                setStatus("Network Error", "err");
+                addLog("error", String(err), true);
+            }
+        });
+
+        document.getElementById("disconnectBtn").addEventListener("click", () => {
+            jwt = null;
+            if (es) es.close();
+            setStatus("Disconnected");
+            addLog("system", "Disconnected by user");
+        });
+    </script>
+</body>
+
+</html>
