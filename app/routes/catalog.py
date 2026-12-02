@@ -53,3 +53,11 @@ async def get_catalog():
         "source": "postgres_fallback",
         "items": [dict(row) for row in rows],
     }
+
+@router.get("/reconciler-stats")
+async def get_reconciler_stats():
+    r = get_redis()
+    stats = await r.hgetall("reconciler:stats")
+    if not stats:
+        return {"status": "no_runs_recorded", "stats": {}}
+    return {"status": "ok", "stats": stats}

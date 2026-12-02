@@ -29,5 +29,91 @@ services:
       timeout: 3s
       retries: 5
 
+  api:
+    build: .
+    container_name: inv_api
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://inv_user:inv_password@postgres:5432/inventory_db
+      REDIS_URL: redis://redis:6379/0
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: inv_user
+      POSTGRES_PASSWORD: inv_password
+      POSTGRES_DB: inventory_db
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  outbox_relay:
+    build: .
+    container_name: inv_outbox_relay
+    command: python -m app.workers.outbox_relay
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://inv_user:inv_password@postgres:5432/inventory_db
+      REDIS_URL: redis://redis:6379/0
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: inv_user
+      POSTGRES_PASSWORD: inv_password
+      POSTGRES_DB: inventory_db
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  projector:
+    build: .
+    container_name: inv_projector
+    command: python -m app.workers.projector
+    env_file:
+      - .env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  reconciler:
+    build: .
+    container_name: inv_reconciler
+    command: python -m app.workers.reconciler
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://inv_user:inv_password@postgres:5432/inventory_db
+      REDIS_URL: redis://redis:6379/0
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: inv_user
+      POSTGRES_PASSWORD: inv_password
+      POSTGRES_DB: inventory_db
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      RECONCILE_INTERVAL_SECONDS: "10"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   pg_data:

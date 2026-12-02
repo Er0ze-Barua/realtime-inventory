@@ -236,17 +236,26 @@
                 }
             }
         }
-
+        function getSupplierIdFromJwt(token) {
+            try {
+                const base64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+                const payload = JSON.parse(atob(base64));
+                return String(payload.sub ?? payload.user_id ?? payload.id ?? "");
+            } catch {
+                return "";
+            }
+        }
         async function loadInitialCatalog() {
             const res = await fetch("/catalog");
             const data = await res.json();
+            const mySupplierId = getSupplierIdFromJwt(jwt);
             items.clear();
             for (const item of data.items) {
+                if (mySupplierId && String(item.supplier_id) !== mySupplierId) continue;
                 items.set(String(item.inventory_id), item);
             }
             renderCards();
         }
-
         async function openStream() {
             if (es) es.close();
 
